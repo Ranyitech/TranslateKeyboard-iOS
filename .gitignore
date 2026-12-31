@@ -1,0 +1,27 @@
+# Secrets / local config — never commit
+*.local
+.gateway-key*
+*.key
+.env
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+
+# macOS
+.DS_Store
+
+# Python tooling
+__pycache__/
+*.pyc
+bench_translate_results.json
+tools/data/shards/
+tools/data/corpus/
+
+# Local scratch
+/tmp/
+*.log
