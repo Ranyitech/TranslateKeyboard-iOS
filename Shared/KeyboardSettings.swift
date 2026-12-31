@@ -46,6 +46,36 @@ enum TargetLanguage: String, CaseIterable, Identifiable {
         case .german: return "德"
         }
     }
+
+    /// v19：写进 system prompt 的格式示例（A 直译 / B 口语），
+    /// 必须是该目标语言本身的一对句子。v17 的示例写死英文
+    /// （A: Thank you very much for your help. / B: Thanks a lot
+    /// for your help!），实测证明它会把 A 行锚定成英文：目标
+    /// 日/韩时返回「A 英文 + B 目标语」，而主译文取 A 行，于是
+    /// 选什么语言都像在译英语。示例随目标语言本地化后 A/B
+    /// 两行都回目标语（同口径回归验证）。
+    var examplePair: (a: String, b: String) {
+        switch self {
+        case .english:
+            return ("Thank you very much for your help.",
+                    "Thanks a lot for your help!")
+        case .japanese:
+            return ("ご協力いただき、誠にありがとうございます。",
+                    "手伝ってくれてありがとう！")
+        case .korean:
+            return ("도와주셔서 진심으로 감사합니다.",
+                    "도와줘서 정말 고마워!")
+        case .spanish:
+            return ("Muchas gracias por su ayuda.",
+                    "¡Muchas gracias por la ayuda!")
+        case .french:
+            return ("Merci beaucoup pour votre aide.",
+                    "Merci beaucoup pour ton aide !")
+        case .german:
+            return ("Vielen Dank für Ihre Hilfe.",
+                    "Danke für deine Hilfe!")
+        }
+    }
 }
 
 /// 翻译语气

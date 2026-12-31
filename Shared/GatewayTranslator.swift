@@ -112,6 +112,14 @@ struct RetryPlanner {
 ///   同文本上次成功译文或回中性占位；原始错误只进 os_log。
 ///   取消语义穿透整个重试循环（退避走 Task.sleep、每轮查
 ///   isCancelled），新输入/关开关/句末都能立刻停掉待重试请求。
+/// - v19 目标语言不生效根因：设置链路（写入/读取/prompt 插值/
+///   缓存键）全程无误，病灶在 v17 提示词里写死的英文格式示例
+///   ——实测目标日/韩时 flash-lite 与 gpt-oss-120b 都返回
+///   「A 英文 + B 目标语」，主译文取 A 行，于是选什么语言都
+///   显示英语。修法：示例按目标语言本地化
+///   （TargetLanguage.examplePair，简中方向另有中文示例），
+///   回归验证 A/B 两行均为目标语；缓存键另补模型名、
+///   契约代次 dual3 -> dual4。
 final class GatewayTranslator {
 
     /// 一次翻译的结果：主译文 + 可选副译文（口语版）。
@@ -198,12 +206,17 @@ final class GatewayTranslator {
     }
 
     /// 本次送译的实际目标：拉丁主导 -> 简体中文；否则用设置的目标语言。
-    private func resolvedTarget(for text: String) -> (code: String, promptName: String) {
+    /// exampleA/exampleB 是写进 prompt 的格式示例，必须与目标
+    /// 语言同语种（v19 根因：写死英文示例会把 A 行锚成英文）。
+    private func resolvedTarget(for text: String)
+        -> (code: String, promptName: String, exampleA: String, exampleB: String) {
         if Self.isLatinDominant(text) {
-            return ("zh-Hans", "Simplified Chinese")
+            return ("zh-Hans", "Simplified Chinese",
+                    "非常感谢您的帮助。", "太感谢你帮忙了！")
         }
         let language = settings.targetLanguage
-        return (language.rawValue, language.promptName)
+        return (language.rawValue, language.promptName,
+                language.examplePair.a, language.examplePair.b)
     }
 
     /// 文本变化时调用：取消上一个未完成请求，防抖 400ms 后发起流式翻译。
@@ -357,14 +370,17 @@ final class GatewayTranslator {
         // 被原样回显成 <version A: …> 标签行混进正文），所以新提示词
         // 里不出现任何尖括号占位符，改用纯文字说明 + 一个与当前
         // 输入无关的格式示例锚定格式。
+        // v19：示例必须用目标语言写（target.exampleA/B）——写死
+        // 英文示例会把 A 行锚成英文、目标语言形同虚设（见类头
+        // v19 根因），示例内容仍与当前输入无关、只锚格式与语种。
         let systemPrompt = """
         You are a translation engine inside a keyboard. Translate the user's text into \(target.promptName). \
         \(tone.promptInstruction) Answer with exactly two lines and nothing else.
         Line 1 starts with "A: " followed by the accurate, faithful translation.
         Line 2 starts with "B: " followed by the natural, colloquial translation, as a native speaker would phrase it.
         Example of the required format:
-        A: Thank you very much for your help.
-        B: Thanks a lot for your help!
+        A: \(target.exampleA)
+        B: \(target.exampleB)
         No explanations, no other labels or tags, no markdown, no quotation marks around the translations, and never repeat the original text.
         """
         var body: [String: Any] = [
@@ -626,12 +642,15 @@ final class GatewayTranslator {
     // MARK: - LRU 缓存
 
     /// 缓存键含实际目标语言代码（双向解析后的结果，拉丁主导时是
-    /// zh-Hans）+ 语气 + 双版本契约代次 + 原文：同一句在不同方向/
-    /// 语气下不许串味；值是双版本结果整体（见 TranslationResult）。
-    /// v17 契约从 [[A]]/[[B]] 换成 A:/B: 行首前缀，代次 dual2 -> dual3，
-    /// 免得同进程内旧契约的缓存结果被新代码读出来。
+    /// zh-Hans）+ 语气 + 模型 + 双版本契约代次 + 原文：同一句在
+    /// 不同方向/语气/模型下不许串味；值是双版本结果整体
+    /// （见 TranslationResult）。v19 起键里补上模型名（此前同句
+    /// 切换模型会命中旧模型缓存）；v17 契约从 [[A]]/[[B]] 换成
+    /// A:/B: 行首前缀时代次 dual2 -> dual3，v19 示例本地化再
+    /// dual3 -> dual4，免得同进程内旧契约的缓存结果被新代码
+    /// 读出来。
     private func cacheKey(text: String) -> String {
-        "\(resolvedTarget(for: text).code)|\(settings.tone.rawValue)|dual3|\(text)"
+        "\(resolvedTarget(for: text).code)|\(settings.tone.rawValue)|\(settings.model)|dual4|\(text)"
     }
 
     private func cacheValue(for key: String) -> TranslationResult? {
